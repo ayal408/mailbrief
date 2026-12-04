@@ -97,7 +97,10 @@ def main():
         except Exception:
             with open(os.path.join(config.DATA, 'last-check.log'), 'w', encoding='utf-8') as f:
                 f.write(traceback.format_exc())
-    elif '--today' in sys.argv:                  # at Windows sign-in: "My day", a short summary, or nothing (settings)
+    elif '--today' in sys.argv:                  # automatic sign-in is not a manual reopening
+        from mailbrief.features.notify import stopped_on_exit
+        if stopped_on_exit():
+            return
         startup = load_json(config.SETTINGS_FILE, {}).get('startup') or 'page'
         if startup == 'toast':
             from mailbrief.features.morning import morning_toast
@@ -105,4 +108,6 @@ def main():
         elif startup == 'page':
             serve('today')
     else:
+        from mailbrief.features.notify import resume_on_open
+        resume_on_open()
         serve(activation_page())

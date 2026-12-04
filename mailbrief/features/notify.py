@@ -6,11 +6,30 @@ from urllib.parse import urlsplit, urlunsplit
 
 from mailbrief import config
 from mailbrief.features.calendar import is_holy_time, paused_until
-from mailbrief.storage import load_json
+from mailbrief.storage import file_lock, load_json, save_json
 
 
 APP_ID = 'MailBrief'
 LEGACY_APP_ID = r'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+
+def stopped_on_exit():
+    return bool(load_json(config.NOTIFY_STATE_FILE, {}).get('stopped_on_exit'))
+
+
+def stop_until_opened():
+    save_json(config.NOTIFY_STATE_FILE, {'stopped_on_exit': True})
+
+
+def resume_on_open():
+    with file_lock(config.NOTIFY_STATE_FILE):
+        if stopped_on_exit():
+            save_json(config.NOTIFY_STATE_FILE, {'stopped_on_exit': False})
+
+
+def sender_is_vip(sender, vip):
+    sender = (sender or '').lower()
+    return sender in vip or ('@' in sender and sender.rsplit('@', 1)[1] in vip)
+
 
 def quiet_now(now=None):
     """Quiet hours from the settings, e.g. 22:00-07:00 (may cross midnight)."""
@@ -65,12 +84,23 @@ def _show(xml):
 
 
 def toast(title, lines, link='', vip=False, actions=(), loud=False, kind='alert'):
-    """actions: [(label, url)] — buttons on the notification (they open a MailBrief address that does the action)."""
+    """Return whether Windows accepted the toast; its display still depends on Windows settings."""
+    return toast_status(title, lines, link, vip, actions, loud, kind) == 'submitted'
+
+
+def toast_status(title, lines, link='', vip=False, actions=(), loud=False, kind='alert'):
+    """Submit a toast and report why it was not submitted, without bypassing quiet time."""
     settings = load_json(config.SETTINGS_FILE, {})
     if not settings.get('notifications_enabled', True) or (kind == 'reminder' and not settings.get('reminders_enabled', True)):
-        return False
-    if is_holy_time(saved_only=True) or paused_until() or (quiet_now() and not vip):
-        return False
+        return 'disabled'
+    if stopped_on_exit():
+        return 'stopped'
+    if is_holy_time(saved_only=True):
+        return 'holy_time'
+    if paused_until():
+        return 'paused'
+    if quiet_now() and not vip:
+        return 'quiet'
     body = ''.join(f'<text>{xml_escape(line[:180])}</text>' for line in lines[:2])
     link = activation_url(link)
     launch = f' activationType="protocol" launch={quoteattr(link)}' if link else ''
@@ -80,8 +110,12 @@ def toast(title, lines, link='', vip=False, actions=(), loud=False, kind='alert'
     audio = '' if mode == 'all' or (mode == 'urgent' and (loud or vip)) else '<audio silent="true"/>'
     xml = (f'<toast{launch}><visual><binding template="ToastGeneric"><text>{xml_escape(title)}</text>{body}</binding></visual>'
            + (f'<actions>{buttons}</actions>' if buttons else '') + f'{audio}</toast>')
-    try:
-        _show(xml)
-    except (ImportError, OSError, RuntimeError, ValueError):
-        return False
-    return True
+    with file_lock(config.NOTIFY_STATE_FILE):
+        # A scheduled process could already be preparing a toast when the user exits.
+        if stopped_on_exit():
+            return 'stopped'
+        try:
+            _show(xml)
+        except (ImportError, OSError, RuntimeError, ValueError):
+            return 'unavailable'
+        return 'submitted'

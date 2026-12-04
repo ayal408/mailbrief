@@ -5,6 +5,7 @@ import threading
 from ctypes import wintypes
 
 from mailbrief.address import link
+from mailbrief.features.notify import stop_until_opened
 from mailbrief.features.alerts import check_alerts
 from mailbrief.features.calendar import is_holy_time, pause_for, paused_until
 from mailbrief.features.reminders import fire_reminders
@@ -52,7 +53,7 @@ def run_tray(on_exit=None):
     WM_TRAY, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK, WM_RBUTTONUP = 0x0400 + 20, 0x0111, 0x0002, 0x0203, 0x0205
     base = link()
     menu_items = [(1, 'פתיחת MailBrief'), (2, 'היום שלי'), (3, 'אוטומציות'), (0, None), (4, 'בדיקה עכשיו'),
-                  (5, 'השהיה לשעתיים'), (6, 'השהיה עד מחר בבוקר'), (7, 'ביטול השהיה'), (0, None), (9, 'יציאה')]
+                  (5, 'השהיה לשעתיים'), (6, 'השהיה עד מחר בבוקר'), (7, 'ביטול השהיה'), (0, None), (9, 'יציאה והשתקת התראות')]
 
     def background_check():
         if not (is_holy_time() or paused_until()):
@@ -68,6 +69,7 @@ def run_tray(on_exit=None):
             pause_for({5: '2h', 6: 'tomorrow', 7: 'off'}[cid])
             update_tip()
         elif cid == 9:
+            stop_until_opened()
             user32.DestroyWindow(hwnd)
             if on_exit:
                 on_exit()
