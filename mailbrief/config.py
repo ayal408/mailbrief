@@ -36,6 +36,7 @@ REPORTS = os.path.join(DATA, 'reports')
 ACCOUNTS_FILE = os.path.join(DATA, 'accounts.json')
 STATE_FILE = os.path.join(DATA, 'state.json')
 SETTINGS_FILE = os.path.join(DATA, 'settings.json')
+NOTIFY_STATE_FILE = os.path.join(DATA, 'notification-state.json')
 RULES_FILE = os.path.join(DATA, 'rules.json')
 UNSUBS_FILE = os.path.join(DATA, 'unsubscribe.json')
 ALERTS_TASK = 'MailBrief Alerts'

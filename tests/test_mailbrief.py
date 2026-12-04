@@ -1247,13 +1247,16 @@ class Undo(Isolated):
 class Batch3(Isolated):
     def test_out_of_office(self):
         from mailbrief.features import away
-        msg = mk('Dana <dana@client.co.il>', 'Automatic reply: הצעת מחיר', 'שלום, אני בחופשה עד 12/10 ואחזור לענות אז.',
+        received = dt.date.today()
+        returns = received + dt.timedelta(days=11)
+        msg = mk('Dana <dana@client.co.il>', 'Automatic reply: הצעת מחיר',
+                 f'שלום, אני בחופשה עד {returns:%d/%m} ואחזור לענות אז.',
                  headers={'Auto-Submitted': 'auto-replied'})
-        self.assertEqual(away.note(msg, 'Dana@Client.co.il', dt.date(2026, 10, 1)), dt.date(2026, 10, 12))
-        self.assertEqual(away.away('dana@client.co.il', dt.date(2026, 10, 5)), dt.date(2026, 10, 12))
-        self.assertIsNone(away.away('dana@client.co.il', dt.date(2026, 10, 13)))                  # back already
-        self.assertIsNone(away.note(mk('A <a@b.co>', 'שאלה', 'מתי נפגשים?'), 'a@b.co'))           # a normal mail
-        self.assertEqual(away.away_until('Out of office', dt.date(2026, 10, 1)), dt.date(2026, 10, 8))   # no date: a week
+        self.assertEqual(away.note(msg, 'Dana@Client.co.il', received), returns)
+        self.assertEqual(away.away('dana@client.co.il', received + dt.timedelta(days=4)), returns)
+        self.assertIsNone(away.away('dana@client.co.il', returns + dt.timedelta(days=1)))
+        self.assertIsNone(away.note(mk('A <a@b.co>', 'שאלה', 'מתי נפגשים?'), 'a@b.co'))
+        self.assertEqual(away.away_until('Out of office', received), received + dt.timedelta(days=7))
 
     def test_streak(self):
         from mailbrief.features.streak import update_streak

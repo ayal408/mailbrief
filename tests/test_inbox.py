@@ -476,6 +476,31 @@ class InboxServer(InboxBase):
         resp = conn.getresponse()
         return resp, json.loads(resp.read() or b'{}')
 
+    def test_notification_test_reports_why_it_was_not_shown(self):
+        from urllib.parse import parse_qs, urlparse
+        from mailbrief.features import notify
+
+        cases = (
+            ('disabled',  {'notifications_enabled': False}, False, False, False, None, 'כבויות בהגדרות MailBrief', 0),
+            ('holy_time', {}, True, False, False, None, 'בשבת ובחג', 0),
+            ('paused',    {}, False, True, False, None, 'נמצא בהשהיה', 0),
+            ('quiet',     {}, False, False, True, None, 'שעות השקט', 0),
+            ('failed',    {}, False, False, False, OSError('notifier failed'), 'לא ניתן להעביר', 1),
+            ('submitted', {}, False, False, False, None, 'הועברה ל-Windows', 1),
+        )
+        for name, settings, holy, paused, quiet, error, message, calls in cases:
+            with self.subTest(name=name):
+                storage.save_json(config.SETTINGS_FILE, settings)
+                with mock.patch.object(notify, 'is_holy_time', return_value=holy), \
+                        mock.patch.object(notify, 'paused_until', return_value=paused), \
+                        mock.patch.object(notify, 'quiet_now', return_value=quiet), \
+                        mock.patch.object(notify, '_show', side_effect=error) as show:
+                    response, _ = self.post('/test_toast', {})
+                self.assertEqual(response.status, 303)
+                feedback = parse_qs(urlparse(response.getheader('Location')).query)['msg'][0]
+                self.assertIn(message, feedback)
+                self.assertEqual(show.call_count, calls)
+
     def test_overview_only_reads_the_selected_mailbox(self):
         with mock.patch('mailbrief.web.server.view.emails', return_value=['me@gmail.com', 'work@example.com']), \
                 mock.patch('mailbrief.web.server.mailbox.overview', return_value={'accounts': [], 'latest': [], 'week': []}) as overview:

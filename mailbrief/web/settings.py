@@ -172,6 +172,10 @@ def me_section():
 {_h('reminderprefs', '🔕 שליטה בתזכורות והתראות')}
 <form method="post" action="/reminder_prefs" class="box">{_t()}
 <label><input type="checkbox" name="notifications_enabled" {"checked" if reminder_settings.get("notifications_enabled", True) else ""}> להציג התראות קופצות ב-Windows</label>
+<label>התראות ממיילים <select name="mail_alert_level" style="{FIELD}">
+<option value="important" {"selected" if reminder_settings.get("mail_alert_level") != "all" else ""}>רק חשובות</option>
+<option value="all" {"selected" if reminder_settings.get("mail_alert_level") == "all" else ""}>כל הסוגים</option></select></label>
+<p class="muted">במצב ״רק חשובות״, הזמנות לפגישה, מיילים שממתינים לתשובה וחיוב מספק חדש יופיעו ב״היום שלי״ או בתדריך בלי להקפיץ התראה, למעט לשולחים חשובים או כשכלל שבחרת מבקש התראה.</p>
 <label><input type="checkbox" name="reminders_enabled" {"checked" if reminder_settings.get("reminders_enabled", True) else ""}> להציג תזכורות שביקשתי</label>
 <label><input type="checkbox" name="auto_reminders" {"checked" if reminder_settings.get("auto_reminders", False) else ""}> ליצור תזכורות אוטומטיות מהבטחות במייל, מועדים ופגישות</label>
 <p class="muted">תזכורות אוטומטיות כבויות עד שבוחרים להפעיל אותן. אפשר לבטל כל תזכורת ב״היום שלי״ או בלחיצה על ״לא להזכיר שוב״ בהתראה.</p>
@@ -768,7 +772,7 @@ nav.subtabs a:hover{{border-color:var(--accent)}} nav.subtabs a[aria-current]{{b
 {subnav(sec)}
 {body}
 <form method="post" action="/quit" style="margin-top:40px">{_t()}
-<button class="ghost">⏻ סגירת MailBrief</button> <span class="muted" style="font-size:13px">הריצות המתוזמנות ימשיכו לעבוד גם כשהוא סגור.</span></form>
+<button class="ghost" name="stop_notifications" value="1">⏻ יציאה והשתקת התראות</button> <span class="muted" style="font-size:13px">ההתראות חוזרות כשתפתחו את MailBrief שוב. ריצות מתוזמנות ממשיכות בשקט.</span></form>
 {footer()}
 <script>(function(){{var map={json.dumps(ANCHORS)},h=location.hash.slice(1);
 if(h&&map[h]&&map[h]!=='{sec}')location.replace('/?s='+map[h]+'#'+h);}})();</script>

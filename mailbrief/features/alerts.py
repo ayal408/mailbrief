@@ -70,6 +70,19 @@ def upcoming_payments(days=14):
     return sorted(rows, key=lambda r: r['due'])
 
 
+def next_mail_alert(reasons, message_key, seen, all_alerts, vip):
+    """One alert per message per check; lower-priority reasons never hide a more important one."""
+    first = None
+    for kind, label, hit in reasons:
+        key = f'{message_key}|{kind}'
+        if not hit or key in seen:
+            continue
+        seen.add(key)
+        if first is None and (all_alerts or vip or kind not in ('vendor', 'invite', 'waiting')):
+            first = label
+    return first
+
+
 def check_alerts(only=None):
     """Quick look at the last 2 days; pop a Windows notification only for new urgent / unusual / flagged mail.
     only: check just this mailbox (the others, and the daily / monthly jobs, wait for the regular hourly check)."""
@@ -77,6 +90,8 @@ def check_alerts(only=None):
     state = load_json(config.STATE_FILE, {})
     rules = load_json(config.RULES_FILE, [])
     seen = set(state.get('_alerted', []))
+    all_alerts = load_json(config.SETTINGS_FILE, {}).get('mail_alert_level') == 'all'
+    vip = notify.vip_list()
     ledger = load_json(config.LEDGER_FILE, {})
     known_vendors = {r['vendor_key'] for r in ledger.values()}
     from mailbrief.features.security import known_people, stranger_asks_money
@@ -185,11 +200,10 @@ def check_alerts(only=None):
                     ledger, item_key(acc['email'], it), vendor_key(it['sender']), parse_amount(it.get('amount'))[0],
                     it['iso'][:10], it['subject']))),
             ]
-            for kind, text, hit in reasons:
-                key = f"{item_key(acc['email'], it)}|{kind}"
-                if hit and key not in seen:
-                    seen.add(key)
-                    alerts.append((text, it))
+            reason = next_mail_alert(reasons, item_key(acc['email'], it), seen, all_alerts,
+                                     notify.sender_is_vip(it.get('sender'), vip))
+            if reason is not None:
+                alerts.append((reason, it))
     if snapshot:
         save_snapshot(snapshot, awaiting, only=only)
     if not only:
@@ -270,8 +284,7 @@ def check_alerts(only=None):
         return 0
     why, first = alerts[0]
     title = f'📬 MailBrief — {why}' if len(alerts) == 1 else f'📬 MailBrief — {len(alerts)} הודעות דורשות תשומת לב'
-    vip = notify.vip_list()
-    important = any((a.get('sender') or '').lower() in vip or (a.get('sender') or '').rsplit('@', 1)[-1].lower() in vip for _, a in alerts)
+    important = any(notify.sender_is_vip(a.get('sender'), vip) for _, a in alerts)
     loud = important or any(w.startswith(('🎣', '🚨', 'דחוף', 'חריג')) for w, _ in alerts)
     from mailbrief.features.toast_actions import buttons
     notify.toast(title, [f'{first["subject"]} ({first["sender_name"]})'] + [f'{t}: {a["subject"]}' for t, a in alerts[1:2]],

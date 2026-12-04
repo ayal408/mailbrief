@@ -1506,6 +1506,8 @@ class Handler(BaseHTTPRequestHandler):
             settings = load_json(config.SETTINGS_FILE, {})
             for key in ('notifications_enabled', 'reminders_enabled', 'auto_reminders'):
                 settings[key] = f.get(key) == 'on'
+            if f.get('mail_alert_level') in ('important', 'all'):
+                settings['mail_alert_level'] = f['mail_alert_level']
             save_json(config.SETTINGS_FILE, settings)
         return ('/?s=me&msg=' + quote('✓ העדפות התזכורות נשמרו') + '#reminderprefs', None)
 
@@ -1965,8 +1967,16 @@ class Handler(BaseHTTPRequestHandler):
         return f'✓ יובאו {count} קבלות מ-90 הימים האחרונים' + (' · ' + ' | '.join(errors) if errors else '')
 
     def post_test_toast(self, f):
-        notify.toast('📬 MailBrief — התראת ניסיון', ['ככה ייראו התראות על מייל דחוף או חריג.'], link())
-        return '✓ נשלחה התראת ניסיון — היא אמורה להופיע בפינת המסך'
+        status = notify.toast_status('📬 MailBrief — התראת ניסיון', ['ככה ייראו התראות על מייל דחוף או חריג.'], link())
+        return {
+            'submitted': '✓ ההתראה הועברה ל-Windows. אם היא לא מופיעה, בדקו את מרכז ההתראות ואת מצב ״נא לא להפריע״.',
+            'disabled': '⚠️ לא נשלחה התראה: ההתראות כבויות בהגדרות MailBrief.',
+            'stopped': '⚠️ לא נשלחה התראה: ההתראות הושהו ביציאה. פתחו שוב את MailBrief.',
+            'holy_time': '⚠️ לא נשלחה התראה: MailBrief לא מציג התראות בשבת ובחג.',
+            'paused': '⚠️ לא נשלחה התראה: MailBrief נמצא בהשהיה.',
+            'quiet': '⚠️ לא נשלחה התראה: עכשיו שעות השקט שהוגדרו ב-MailBrief.',
+            'unavailable': '⚠️ לא ניתן להעביר את ההתראה ל-Windows. בדקו שההתראות עבור MailBrief מופעלות בהגדרות Windows.',
+        }[status]
 
     def post_check(self, f):
         only = f.get('only', '') or view.current_account()
@@ -1976,8 +1986,14 @@ class Handler(BaseHTTPRequestHandler):
         return f'✓ נמצאו {count} הודעות חדשות להתראה' if count else '✓ נבדק — אין כרגע משהו דחוף או חריג'
 
     def post_quit(self, f):
+        # The updater calls this endpoint without this field; it is not a user exit.
+        stop_notifications = f.get('stop_notifications') == '1'
+        if stop_notifications:
+            notify.stop_until_opened()
+        notice = ('ההתראות יישארו שקטות עד הפתיחה הבאה. ריצות מתוזמנות ממשיכות בשקט. '
+                  if stop_notifications else 'הריצות המתוזמנות ממשיכות לעבוד. ')
         self._send(f'<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">{FONT}<style>{STYLE}</style></head>'
-                   '<body><main><h1>MailBrief נסגר 👋</h1><p class="muted">הריצות המתוזמנות ממשיכות לעבוד. '
+                   f'<body><main><h1>MailBrief נסגר 👋</h1><p class="muted">{notice}'
                    'לפתיחה מחדש: הקיצור MailBrief בשולחן העבודה.</p></main></body></html>')
         threading.Thread(target=self.server.shutdown, daemon=True).start()
         close_tray()
@@ -2170,7 +2186,7 @@ def serve(start_page=''):
     try:
         if window.available():                   # a real window (WebView2) on the main thread, the tray icon beside it
             threading.Thread(target=_tray_thread, daemon=True).start()
-            window.run_app(link(start_page), on_hidden=_hidden_hint)
+            window.run_app(link(start_page))
             close_tray()
         else:                                    # from source without pywebview: browser window + tray
             open_window(link(start_page))
@@ -2210,10 +2226,6 @@ def _tray_thread():
         run_tray(on_exit=window.quit_app)
     except Exception:
         _log_tray()
-
-
-def _hidden_hint():
-    notify.toast('📬 MailBrief ממשיך לעבוד ליד השעון', ['לחיצה כפולה על הסמל מחזירה את החלון. יציאה מלאה — מהתפריט של הסמל.'])
 
 
 def _show_running_copy(start_page):
